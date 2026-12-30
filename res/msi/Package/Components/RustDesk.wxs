@@ -1,0 +1,492 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+	xmlns:fire="http://wixtoolset.org/schemas/v4/wxs/firewall">
+	<Fragment>
+
+		<?include ../Includes.wxi?>
+
+		<DirectoryRef Id="INSTALLFOLDER_INNER" FileSource="$(var.BuildDir)">
+			<Component Id="App.exe" Guid="226b42e2-093c-41cf-adda-2be9eceac10f">
+				<File Id="App.exe" Name="$(var.Product).exe" KeyPath="yes" Checksum="yes">
+					<!--<fire:FirewallException Id="AppEx" Name="$(var.Product) Service" Scope="any" IgnoreFailure="yes" />-->
+				</File>
+			</Component>
+		</DirectoryRef>
+
+		<CustomAction Id="RemoveRuntimeGeneratedFiles.SetParam" Return="check" Property="RemoveRuntimeGeneratedFiles" Value="[INSTALLFOLDER_INNER]" />
+		<CustomAction Id="AddFirewallRules.SetParam" Return="check" Property="AddFirewallRules" Value="1[INSTALLFOLDER_INNER]$(var.Product).exe" />
+		<CustomAction Id="RemoveFirewallRules.SetParam" Return="check" Property="RemoveFirewallRules" Value="0[INSTALLFOLDER_INNER]$(var.Product).exe" />
+		<CustomAction Id="CreateStartService.SetParam" Return="check" Property="CreateStartService" Value="$(var.Product);&quot;[INSTALLFOLDER_INNER]$(var.Product).exe&quot; --service" />
+		<CustomAction Id="TryStopDeleteService.SetParam" Return="check" Property="TryStopDeleteService" Value="$(var.Product)" />
+
+		<CustomAction Id="LaunchApp" ExeCommand="" Return="asyncNoWait" FileRef="App.exe" />
+		<CustomAction Id="LaunchAppTray" ExeCommand=" --tray" Return="asyncNoWait" FileRef="App.exe" />
+		<Property Id="TerminateProcesses" Value="AppTest.exe" />
+		<CustomAction Id="TerminateProcesses.SetParam" Return="check" Property="TerminateProcesses" Value="$(var.Product).exe" />
+		<CustomAction Id="TerminateBrokers.SetParam" Return="check" Property="TerminateProcesses" Value="RuntimeBroker_rustdesk.exe" />
+		<CustomAction Id="SetPropertyIsServiceRunning.SetParam.AppName" Return="check" Property="AppName" Value="$(var.Product)" />
+		<CustomAction Id="SetPropertyIsServiceRunning.SetParam.PropertyName" Return="check" Property="PropertyName" Value="STOP_SERVICE" />
+		<CustomAction Id="SetPropertyServiceStop.SetParam.ConfigFile" Return="check" Property="ConfigFile" Value="[AppDataFolder]$(var.Product)\config\$(var.Product)2.toml" />
+		<CustomAction Id="SetPropertyServiceStop.SetParam.ConfigKey" Return="check" Property="ConfigKey" Value="stop-service" />
+		<CustomAction Id="SetPropertyServiceStop.SetParam.PropertyName" Return="check" Property="PropertyName" Value="STOP_SERVICE" />
+		<CustomAction Id="TryDeleteStartupShortcut.SetParam" Return="check" Property="ShortcutName" Value="$(var.Product) Tray" />
+		<CustomAction Id="RemoveAmyuniIdd.SetParam" Return="check" Property="RemoveAmyuniIdd" Value="[INSTALLFOLDER_INNER]" />
+		<!-- The app name comes first and is separated by '|', which cannot occur in a
+		     Windows path nor in a validated app name. wcautil's own delimiter is a
+		     literal wide char 128 that a Formatted value cannot carry, and [~] is
+		     MSI's NUL escape rather than that delimiter, so the action parses this
+		     itself. Passing the name keeps the dll free of it, so one build serves
+		     every custom client. -->
+		<CustomAction Id="InstallPrinter.SetParam" Return="check" Property="InstallPrinter" Value="[ProductName]|[INSTALLFOLDER_INNER]" />
+		<CustomAction Id="UninstallPrinter.SetParam" Return="check" Property="UninstallPrinter" Value="[ProductName]" />
+				<!-- ===== user post-install (configs/postinstall.ps1) ===== -->
+		<CustomAction Id="PostInstallConfigCmd.SetParam" Return="check" Property="PostInstallConfigCmd" Value="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER_INNER]postinstall.ps1&quot; -ServiceName &quot;$(var.Product)&quot;" />
+		<CustomAction Id="PostInstallConfigCmd" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="ignore" />
+<InstallExecuteSequence>
+			<Custom Action="PostInstallConfigCmd.SetParam" Before="PostInstallConfigCmd" Condition="NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)" />
+			<Custom Action="PostInstallConfigCmd" After="CreateStartService" Condition="NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)" />
+
+
+			<Custom Action="SetPropertyIsServiceRunning" After="InstallInitialize" Condition="Installed" />
+			<Custom Action="SetPropertyIsServiceRunning.SetParam.AppName" Before="SetPropertyIsServiceRunning" Condition="Installed" />
+			<Custom Action="SetPropertyIsServiceRunning.SetParam.PropertyName" Before="SetPropertyIsServiceRunning" Condition="Installed" />
+
+			<Custom Action="SetPropertyServiceStop" After="InstallInitialize" Condition="NOT Installed" />
+			<Custom Action="SetPropertyServiceStop.SetParam.ConfigFile" Before="SetPropertyServiceStop" Condition="NOT Installed" />
+			<Custom Action="SetPropertyServiceStop.SetParam.ConfigKey" Before="SetPropertyServiceStop" Condition="NOT Installed" />
+			<Custom Action="SetPropertyServiceStop.SetParam.PropertyName" Before="SetPropertyServiceStop" Condition="NOT Installed" />
+
+			<!-- Do not call CreateStartService if is uninstalling. -->
+			<!-- (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE) means uninstalling. -->
+			<Custom Action="CreateStartService" Before="InstallFinalize" Condition="(NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT STOP_SERVICE=&quot;&apos;Y&apos;&quot;) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
+			<Custom Action="CreateStartService.SetParam" Before="CreateStartService" Condition="(NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT STOP_SERVICE=&quot;&apos;Y&apos;&quot;) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
+
+			<Custom Action="CustomActionHello" Before="InstallFinalize" />
+
+			<!--Shortcut is in InstallValidate section. So we just let it be created, then try delete if stopping service.-->
+			<Custom Action="TryDeleteStartupShortcut" After="InstallFinalize" Condition="STOP_SERVICE=&quot;&apos;Y&apos;&quot;" />
+			<Custom Action="TryDeleteStartupShortcut.SetParam" Before="SetPropertyIsServiceRunning" Condition="STOP_SERVICE=&quot;&apos;Y&apos;&quot;" />
+
+			<!-- Launch ClientLauncher if installing or already installed and not uninstalling -->
+			<!-- https://learn.microsoft.com/en-us/windows/win32/msi/uilevel -->
+			<Custom Action="LaunchApp" After="InstallFinalize" Condition="(NOT UILevel=2) AND (NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) "/>
+			<Custom Action="LaunchAppTray" After="InstallFinalize" Condition="(LAUNCH_TRAY_APP=&quot;Y&quot; OR LAUNCH_TRAY_APP=&quot;1&quot;) AND (NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT STOP_SERVICE=&quot;&apos;Y&apos;&quot;) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)"/>
+
+			<!-- https://learn.microsoft.com/en-us/windows/win32/msi/operating-system-property-values -->
+			<!-- We have to use `VersionNT` to instead of `IsWindows10OrGreater()` in the custom action.
+			Because `IsWindows10OrGreater()` requires the manifest file to be embedded in the executable/dll file.
+			Even I have embedded the manifest file, it still does not work correctly in my case.
+			https://learn.microsoft.com/en-us/windows/win32/sysinfo/version-helper-apis -->
+			<!-- VersionNT >= 603 means can't differentiate between Windows 8.1 and Windows 10.
+			Some msi packages reset the `VersionNT` value to 1000 on Windows 10.
+			https://www.advancedinstaller.com/user-guide/qa-OS-dependent-install.html -->
+			<!-- Remote printer also works on Win8.1 in my test. -->
+			<Custom Action="InstallPrinter" Before="InstallFinalize" Condition="VersionNT &gt;= 603 AND (PRINTER = 1 OR PRINTER = &quot;Y&quot; OR PRINTER = &quot;y&quot;)" />
+			<Custom Action="InstallPrinter.SetParam" Before="InstallPrinter" Condition="VersionNT &gt;= 603" />
+
+			<!--Workaround of "fire:FirewallException". If Outbound="Yes" or Outbound="true", the following error occurs.-->
+			<!--ExecFirewallExceptions: Error 0x80070057: failed to add app to the authorized apps list-->
+			<Custom Action="AddFirewallRules" Before="InstallFinalize" Condition="NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)"/>
+			<Custom Action="AddFirewallRules.SetParam" Before="AddFirewallRules" Condition="NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)"/>
+
+			<Custom Action="AddRegSoftwareSASGeneration" Before="InstallFinalize" Condition="NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)"/>
+
+			<Custom Action="RemoveRuntimeGeneratedFiles" Before="RemoveFiles" Condition="Installed AND (REMOVE=&quot;ALL&quot; OR UPGRADINGPRODUCTCODE)"/>
+			<Custom Action="RemoveRuntimeGeneratedFiles.SetParam" Before="RemoveRuntimeGeneratedFiles" Condition="Installed AND (REMOVE=&quot;ALL&quot; OR UPGRADINGPRODUCTCODE)"/>
+			<Custom Action="TryStopDeleteService" Before="RemoveRuntimeGeneratedFiles.SetParam" />
+			<Custom Action="TryStopDeleteService.SetParam" Before="TryStopDeleteService" />
+
+			<Custom Action="RemoveFirewallRules" Before="RemoveFiles"/>
+			<Custom Action="RemoveFirewallRules.SetParam" Before="RemoveFirewallRules"/>
+
+			<Custom Action="UninstallPrinter" Before="RemoveRuntimeGeneratedFiles" Condition="VersionNT &gt;= 603" />
+			<Custom Action="UninstallPrinter.SetParam" Before="UninstallPrinter" Condition="VersionNT &gt;= 603" />
+
+			<Custom Action="TerminateProcesses" Before="RemoveRuntimeGeneratedFiles"/>
+			<Custom Action="TerminateProcesses.SetParam" Before="TerminateProcesses"/>
+			<Custom Action="TerminateBrokers" Before="RemoveRuntimeGeneratedFiles"/>
+			<Custom Action="TerminateBrokers.SetParam" Before="TerminateBrokers"/>
+			<Custom Action="RemoveAmyuniIdd" Before="RemoveRuntimeGeneratedFiles"/>
+			<Custom Action="RemoveAmyuniIdd.SetParam" Before="RemoveAmyuniIdd"/>
+		</InstallExecuteSequence>
+
+		<!-- Shortcuts -->
+		<DirectoryRef Id="App.StartMenu">
+			<Component Id="App.StartMenu" Guid="73e74be3-654d-47ad-bed9-a0c9de51c4a6">
+				<RegistryValue Root="HKCU" Key="Software\$(var.Product)" Name="App.StartMenu" Type="string" Value="1" KeyPath="yes" />
+				<RemoveFolder Id="Remove.App.StartMenu" On="uninstall" />
+			</Component>
+		</DirectoryRef>
+
+		<DirectoryRef Id="App.StartMenu">
+			<Component Id="App.StartMenu.Shortcut" Guid="0487b9b8-dd55-466e-a7b3-c288760c7d39" Condition="STARTMENUSHORTCUTS = 1 OR STARTMENUSHORTCUTS = &quot;Y&quot; OR STARTMENUSHORTCUTS = &quot;y&quot;">
+				<Shortcut Id="App.StartMenu.Shortcut" Name="!(loc.SC_Client)" Description="!(loc.SC_Client_Desc)" Target="[!App.exe]" Icon="AppIcon" WorkingDirectory="INSTALLFOLDER_INNER" />
+				<!--
+					Fix ICE 38 by adding a dummy registry key that is the key for this shortcut.
+					https://learn.microsoft.com/en-us/windows/win32/msi/ice38
+				-->
+				<RegistryValue Root="HKCU" Key="Software\$(var.Product)" Name="App.StartMenu.Shortcut" Type="string" Value="1" KeyPath="yes" />
+			</Component>
+
+			<Component Id="App.StartMenu.ShortcutUninstall" Guid="34745022-42f9-4f28-9585-ec886f6b437c" Condition="STARTMENUSHORTCUTS = 1 OR STARTMENUSHORTCUTS = &quot;Y&quot; OR STARTMENUSHORTCUTS = &quot;y&quot;">
+				<Shortcut Id="App.StartMenu.ShortcutUninstall" Name="!(loc.SC_Uninstall)" Description="!(loc.SC_Uninstall_Desc)" Target="[System6432Folder]msiexec.exe" Arguments="/x [ProductCode]" Icon="AppIcon" />
+				<RegistryValue Root="HKCU" Key="Software\$(var.Product)" Name="App.StartMenu.ShortcutUninstall" Type="string" Value="1" KeyPath="yes" />
+			</Component>
+		</DirectoryRef>
+		<StandardDirectory Id="DesktopFolder">
+			<Component Id="App.Desktop.Shortcut" Guid="4d7fb90b-e543-4581-a465-a9e69f930ddc" Condition="DESKTOPSHORTCUTS = 1 OR DESKTOPSHORTCUTS = &quot;Y&quot; OR DESKTOPSHORTCUTS = &quot;y&quot;">
+				<Shortcut Id="App.Desktop.Shortcut" Name="!(loc.SC_Client)" Description="!(loc.SC_Client_Desc)" Target="[!App.exe]" Icon="AppIcon" WorkingDirectory="INSTALLFOLDER_INNER" />
+				<RegistryValue Root="HKCU" Key="Software\$(var.Product)" Name="App.Desktop.Shortcut" Type="string" Value="1" KeyPath="yes" />
+			</Component>
+		</StandardDirectory>
+		<StandardDirectory Id="StartupFolder">
+			<Component Id="App.StartupFolder.ShortcutTray" Guid="81817d20-a3cf-4095-8914-3ea6ee87c148" Condition="STARTUPSHORTCUTS = 1 AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)">
+				<Shortcut Id="App.StartupFolder.ShortcutTray" Name="!(loc.SC_Client_Tray)" Description="!(loc.SC_Client_Tray_Desc)" Target="[!App.exe]" Arguments="--tray" Icon="AppIcon" WorkingDirectory="INSTALLFOLDER_INNER" />
+				<RegistryValue Root="HKCU" Key="Software\$(var.Product)" Name="App.StartupFolder.ShortcutTray" Type="string" Value="1" KeyPath="yes" />
+			</Component>
+		</StandardDirectory>
+
+		<!--<DirectoryRef Id="INSTALLFOLDER_INNER">
+			<Component Id="App.UninstallShortcut" Guid="aec4885b-b062-4f67-ae74-3953dbd6263d">
+				<Shortcut Id="App.UninstallShortcut" Name="!(loc.SC_Uninstall)" Description="!(loc.SC_Uninstall_Desc)" Target="[System6432Folder]msiexec.exe" Arguments="/x [ProductCode]" Icon="AppIcon" />
+			</Component>
+		</DirectoryRef>-->
+
+		<ComponentGroup Id="Components" Directory="INSTALLFOLDER_INNER">
+			<ComponentRef Id="App.exe" />
+			<ComponentRef Id="App.Desktop.Shortcut" />
+			<!--<ComponentRef Id="App.UninstallShortcut" />-->
+			<ComponentRef Id="App.StartMenu.Shortcut" />
+			<ComponentRef Id="App.StartMenu.ShortcutUninstall" />
+			<ComponentRef Id="App.StartupFolder.ShortcutTray" />
+
+			<!--$AutoComonentStart$-->
+			<Component Guid="58ceee37-c291-4703-865a-1a69bf70856b" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/custom_.txt" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="d6467cc5-05bc-49a2-9f03-cfd52a9296ee" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/desktop_drop_plugin.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="90c069fd-8da0-4d8d-8889-d98a8cec3e38" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/desktop_multi_window_plugin.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="4e05b2ab-521c-4886-89f3-c15290beab31" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/dylib_virtual_display.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="91c5c3fb-08fc-4f63-b341-16c2e7037c53" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/file_selector_windows_plugin.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="3c9d1d4b-901e-46b4-ba42-e4fc184f533c" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/flutter_custom_cursor_plugin.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="f0fc3d1e-588a-49fe-ac30-681544890bc6" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/flutter_gpu_texture_renderer_plugin.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="4dc1f755-17f2-439e-9308-1bc9119d89c8" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/flutter_windows.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="8c706efe-e26e-42bd-b49f-61e7a4b4c7b2" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/librustdesk.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="d4969ab8-a412-48cd-a029-bed0b95020c2" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/postinstall.ps1" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="c348f99a-3521-498a-b3c4-e41ea6d3c12c" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/printer_driver_adapter.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="1ee0af8a-5459-4209-a13f-3df5f49ddb51" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/screen_retriever_plugin.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="fd8ba99f-03ac-4a9b-a083-84e7bea44987" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/texture_rgba_renderer_plugin.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="d7a8cc5b-09a4-46c2-b47f-d3df5cb9d3f8" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/uni_links_desktop_plugin.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="f6869583-dffe-4600-81c2-572fbcb3a8aa" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/url_launcher_windows_plugin.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="a888f498-9339-41f8-9be6-d4ae2d1933ed" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/WindowInjection.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="fd6ffbb5-75c4-4e42-8946-df10629869d3" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/window_manager_plugin.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="02ca61e0-6232-4ee6-a73f-4b2fdb91a258" >
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/window_size_plugin.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="25cbb336-1e87-46d9-881c-925e80c864fd" Subdirectory="data">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/app.so" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="d300da26-4542-4010-9714-137485dd311e" Subdirectory="data">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/icudtl.dat" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="3a1814d6-69ae-44e7-8f86-5d530ea02c16" Subdirectory="data\flutter_assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/AssetManifest.bin" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="1907469e-9805-408f-9f14-7579ad52691b" Subdirectory="data\flutter_assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/AssetManifest.json" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="c36c6bf8-b8d1-4367-b0b5-eb2ff7d720c3" Subdirectory="data\flutter_assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/FontManifest.json" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="4189c199-513a-437c-8f9a-80fbc5fce7d2" Subdirectory="data\flutter_assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/NOTICES.Z" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="99fdafe2-e3cb-4501-95cf-c628c20d2810" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/actions.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="8b8fdc36-3332-4215-a634-63bf4e795729" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/actions_mobile.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="e682e1f2-f2ce-42e6-96e3-e310fa7f8aa4" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/address_book.ttf" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="5bc3b12b-0b71-4df5-8042-3109b242803a" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/android.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="4da807e7-8453-44ae-8bdb-14d4b19bbeb9" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/arrow.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="c212ff00-433e-40ce-a628-6ed3d54c98eb" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/auth-apple.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="d46b20ef-9c86-402d-b72e-12c467220ccf" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/auth-auth0.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="13e2e1aa-f940-4a21-98b4-080e94351c07" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/auth-default.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="9c4e4fbc-4a3b-4b83-96fb-f6a5cc7eb7aa" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/auth-facebook.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="5a6a3e92-dc8a-4f2f-83a0-21dc79ef2ec2" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/auth-github.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="6447b26a-7576-4cbe-a093-682ed223ebea" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/auth-gitlab.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="c09b5740-2d34-4ce1-abba-cd2ba1c7efcf" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/auth-google.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="adc5342d-3fd5-4fd4-8dfd-47f5b2d13500" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/auth-microsoft.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="b4d579ad-4bd3-468c-bfb3-0017f6112225" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/auth-okta.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="ead41273-ba7e-49a3-8bff-cf73b519c281" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/call_end.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="43425bf6-0c82-42bf-a2b3-95f6c0877429" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/call_wait.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="d404c7d5-e446-4911-a379-8685e7728dac" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/chat.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="d4531d34-8519-4612-bd4d-8dc8c8da0697" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/chat2.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="76bcb2ae-ee38-462d-8ca4-e8dd862b70fc" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/checkbox-outline.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="e5b610f9-62aa-4504-9636-06e035024e2b" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/chevron_up_chevron_down.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="f38473dc-8e89-487d-b2a5-a939a4730adf" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/close.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="8fd45297-3f42-4136-a241-4fa242765584" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/device_group.ttf" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="f23cf4a6-ddc8-44fb-97d6-9424a8dabb57" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/display.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="f2246a7d-06a3-4bc8-ae20-a870321d5a61" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/display_switcher.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="7c139206-bb3b-44e1-85dc-a7b2fe2ec61a" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/dots.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="dcd5fd48-4b94-46c3-ad73-20522a1a4eec" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/file.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="0e14feaf-345b-423e-bf88-fd086f9fe391" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/file_transfer.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="9129005c-5711-40c4-8b3a-6b1837c324a1" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/folder.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="4b07bcae-3291-45f4-b2b0-89a403253fb9" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/folder_new.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="caa8cd2e-270e-446c-b7cf-beff5c7a89b5" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/fullscreen.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="d9c2601b-6526-4635-bef1-8e4d6ac0e0de" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/fullscreen_exit.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="7efba04f-b6ce-409e-ba71-da5dfb8282fd" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/gestures.ttf" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="b8ba6898-17a6-4bb7-b868-bb7270a580c9" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/home.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="db69311a-2bf9-467d-bc05-e0e832f5fe37" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/icon.ico" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="caa860d7-ee6b-4d57-9dc4-d8c37ce11af9" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/icon.png" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="1af1f34e-2f53-4173-b33c-cd476325b89d" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/icon.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="0c35e834-6d7a-4c24-a5d7-a1423e8ecd2c" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/insecure.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="7170b4cd-293e-4764-9d21-8746b8498117" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/insecure_relay.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="221788fb-e800-4ac0-bdd4-5aa57cbd8ab9" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/kb_layout_iso.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="12850ef2-f684-4411-a72b-1a9e7a8ef346" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/kb_layout_not_iso.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="c4aaf828-e724-4d7b-9e3b-1ce44740cee8" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/keyboard_mouse.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="41c79bdb-e416-41be-a2e3-167f7ae78f70" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/linux.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="4f71df25-e3ce-4d9c-adb7-4e35c548f50a" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/logo.png" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="0020bc16-1f41-415e-b4ef-d87a6d261627" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/mac.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="093766a9-eb9e-4665-a629-5798c7b4bae4" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/message_24dp_5F6368.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="6912d94d-922f-43b8-812b-acbe9f215e8f" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/more.ttf" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="de3eb82f-915f-4ac6-9104-ddb32ec339bf" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/peer_searchbar.ttf" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="6860a7f8-fb37-40b5-b4cc-0ba4fadd6e8a" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/pinned.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="f239f2fe-025f-44ad-b457-1bace548e2b1" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/rec.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="88d6758e-280b-4c10-874c-e28fcbb0e958" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/record_screen.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="5bfd1e08-b8d0-4e96-b80b-b34884427738" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/refresh.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="34bc4f38-2d1b-4b57-8747-97bff3f831b8" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/scam.png" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="98828e0b-393b-438e-b0f0-a70584b2a3df" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/screen.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="c5413351-f3dd-4ee1-a6ea-e308148bbb9c" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/search.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="ea9ef6fe-e0d7-46c0-915a-10281232de37" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/secure.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="c9a66697-032c-4b98-bd7b-fbe556aad253" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/secure_relay.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="bafb81d8-ae88-41e5-90d6-c9c3c289b2a5" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/tabbar.ttf" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="845ba1ca-a099-4588-a4f0-506ad5b3d83a" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/transfer.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="b86beac1-8247-482f-8824-0d57593dd16e" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/trash.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="2bf9c0cd-604b-444a-baaa-48852d6caf19" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/unpinned.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="a9114421-5d08-41cb-bb9c-2dc32d76ebac" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/voice_call.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="7d364440-d75a-4e47-b3e9-0488cded82ec" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/voice_call_waiting.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="c5853bfc-5765-4309-a957-36b12316930d" Subdirectory="data\flutter_assets\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/assets/win.svg" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="10caa96a-92cc-4e4f-aa3f-31b2d9034743" Subdirectory="data\flutter_assets\fonts">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/fonts/MaterialIcons-Regular.otf" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="6f1e93c1-afab-46c1-bf72-e6f6a99672e9" Subdirectory="data\flutter_assets\packages\dash_chat_2\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/packages/dash_chat_2/assets/placeholder.png" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="3dd7c439-006d-4c61-8447-3e3579c546b3" Subdirectory="data\flutter_assets\packages\dash_chat_2\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/packages/dash_chat_2/assets/profile_placeholder.png" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="716ea443-2ec6-4944-8cc7-f7e1ba3f3ae3" Subdirectory="data\flutter_assets\packages\flex_color_picker\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/packages/flex_color_picker/assets/opacity.png" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="422809e5-27e6-4ed3-b279-53a14b01e8f7" Subdirectory="data\flutter_assets\packages\wakelock_plus\assets">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/packages/wakelock_plus/assets/no_sleep.js" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="13398ee6-f86a-4227-81da-1c8ad36c9c69" Subdirectory="data\flutter_assets\packages\window_manager\images">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/packages/window_manager/images/ic_chrome_close.png" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="f9e02163-3d55-447e-8722-8832ac2276f7" Subdirectory="data\flutter_assets\packages\window_manager\images">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/packages/window_manager/images/ic_chrome_maximize.png" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="711c96da-4a0e-4f54-8640-914a1ed0e771" Subdirectory="data\flutter_assets\packages\window_manager\images">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/packages/window_manager/images/ic_chrome_minimize.png" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="55891d1e-35a0-4cee-85db-de2503026143" Subdirectory="data\flutter_assets\packages\window_manager\images">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/packages/window_manager/images/ic_chrome_unmaximize.png" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="d1d1f809-9c2a-49c3-ae28-50febd34f1bf" Subdirectory="data\flutter_assets\shaders">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/data/flutter_assets/shaders/ink_sparkle.frag" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="22e942d7-0122-454a-8455-83f2ff4dbe3a" Subdirectory="drivers\RustDeskPrinterDriver">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/drivers/RustDeskPrinterDriver/RustDeskPrinterDriver-manifest.ini" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="e222a4e6-0a21-424e-952d-7bc3b0d9df5a" Subdirectory="drivers\RustDeskPrinterDriver">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/drivers/RustDeskPrinterDriver/rustdeskprinterdriver.cat" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="c8629fd2-d374-47ff-a88b-ea16d32bbb2a" Subdirectory="drivers\RustDeskPrinterDriver">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/drivers/RustDeskPrinterDriver/RustDeskPrinterDriver.gpd" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="46c62185-e369-4010-8278-8f3b0ae946af" Subdirectory="drivers\RustDeskPrinterDriver">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/drivers/RustDeskPrinterDriver/RustDeskPrinterDriver.inf" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="678c0af1-2b01-4c76-b139-1c3f9175feb6" Subdirectory="drivers\RustDeskPrinterDriver">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/drivers/RustDeskPrinterDriver/RustDeskPrinterDriverRenderFilter-PipelineConfig.xml" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="531a4dbe-cba8-47e9-bff0-2e1ea1d40c91" Subdirectory="drivers\RustDeskPrinterDriver">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/drivers/RustDeskPrinterDriver/RustDeskPrinterDriverRenderFilter.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="95eb9269-050a-4f40-83db-c37084d6e6da" Subdirectory="usbmmidd_v2">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/usbmmidd_v2/idd_instructions.txt" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="fdf7c3d6-397c-4656-af4e-016300b20ca1" Subdirectory="usbmmidd_v2">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/usbmmidd_v2/License.txt" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="5798fa7e-2751-4cc8-b8ca-7b5f131162bd" Subdirectory="usbmmidd_v2">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/usbmmidd_v2/usbmmidd.cat" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="f854f6e2-ea12-4593-a8b1-456818336bee" Subdirectory="usbmmidd_v2">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/usbmmidd_v2/usbmmIdd.inf" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<Component Guid="8136d14e-1a0c-44be-a0d6-37bb4dec9741" Subdirectory="usbmmidd_v2\x64">
+				<File Source="C:/DVForge/workspace/rustdesk-src/flutter/build/windows/x64/runner/Release/usbmmidd_v2/x64/usbmmIdd.dll" KeyPath="yes" Checksum="yes" />
+			</Component>
+			<!--$AutoComponentEnd$-->
+
+		</ComponentGroup>
+
+	</Fragment>
+</Wix>

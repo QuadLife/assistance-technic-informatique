@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+	<!--$PreVarsStart$-->
+	<?define Version="1.5.3.29910367" ?>
+	<?define Manufacturer="Technic informatique" ?>
+	<?define Product="Assistance-Technic-informatique" ?>
+	<?define Description="Assistance-Technic-informatique Installer" ?>
+	<?define ProductLower="assistance-technic-informatique" ?>
+	<?define RegKeyRoot=".$(var.ProductLower)" ?>
+	<?define RegKeyInstall="$(var.RegKeyRoot)\Install" ?>
+	<?define BuildDir="C:\DVForge\workspace\rustdesk-src\flutter\build\windows\x64\runner\Release" ?>
+	<?define BuildDate="2026-11-14 03:03" ?>
+
+	<!-- The UpgradeCode must be consistent for each product. ! -->
+	<?define UpgradeCode = "3844c965-1585-5162-82e4-97ba6efd5888" ?>
+	<!--$PreVarsEnd$-->
+
+</Include>
